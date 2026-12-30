@@ -6,6 +6,7 @@ import io.floci.aws.core.common.ServicePrincipals;
 import io.floci.aws.core.storage.AccountAwareStorageBackend;
 import io.floci.aws.services.rolesanywhere.model.AttributeMapping;
 import io.floci.aws.services.rolesanywhere.model.Crl;
+import io.floci.aws.services.rolesanywhere.model.MappingRule;
 import io.floci.aws.services.rolesanywhere.model.NotificationSettingDetail;
 import io.floci.aws.services.rolesanywhere.model.Profile;
 import io.floci.aws.services.rolesanywhere.model.Subject;
@@ -51,6 +52,11 @@ class RolesAnywhereServiceTest {
         AccountAwareStorageBackend<Crl> crls = AccountAwareStorageBackend.inMemory(ACCOUNT);
         AccountAwareStorageBackend<Subject> subjects = AccountAwareStorageBackend.inMemory(ACCOUNT);
         service = new RolesAnywhereService(anchors, profiles, crls, subjects, regionResolver);
+    }
+
+    private static String described(AttributeMapping mapping) {
+        return mapping.getCertificateField() + " "
+                + mapping.getMappingRules().stream().map(MappingRule::getSpecifier).toList();
     }
 
     @Test
@@ -116,24 +122,26 @@ class RolesAnywhereServiceTest {
         Profile created = service.createProfile(req, REGION);
         assertEquals(1800, created.getDurationSeconds());
         assertFalse(created.isEnabled());
+        assertEquals(List.of("x509Issuer [*]", "x509SAN [DNS, URI, Name/*]", "x509Subject [*]"),
+                created.getAttributeMappings().stream().map(RolesAnywhereServiceTest::described).toList());
 
         ObjectNode mappingReq = MAPPER.createObjectNode().put("certificateField", "x509Subject");
         ArrayNode rules = mappingReq.putArray("mappingRules");
         rules.addObject().put("specifier", "CN");
         rules.addObject().put("specifier", "OU");
         Profile mapped = service.putAttributeMapping(created.getProfileId(), mappingReq, REGION);
-        assertEquals(1, mapped.getAttributeMappings().size());
-        AttributeMapping mapping = mapped.getAttributeMappings().getFirst();
+        assertEquals(3, mapped.getAttributeMappings().size());
+        AttributeMapping mapping = mapped.getAttributeMappings().getLast();
         assertEquals(2, mapping.getMappingRules().size());
 
         Profile partialDelete = service.deleteAttributeMapping(
                 created.getProfileId(), "x509Subject", List.of("OU"), REGION);
-        assertEquals(1, partialDelete.getAttributeMappings().getFirst().getMappingRules().size());
-        assertEquals("CN", partialDelete.getAttributeMappings().getFirst().getMappingRules().getFirst().getSpecifier());
+        assertEquals("x509Subject [CN]", described(partialDelete.getAttributeMappings().getLast()));
 
         Profile fullDelete = service.deleteAttributeMapping(
                 created.getProfileId(), "x509Subject", List.of(), REGION);
-        assertTrue(fullDelete.getAttributeMappings().isEmpty());
+        assertEquals(List.of("x509Issuer", "x509SAN"), fullDelete.getAttributeMappings().stream()
+                .map(AttributeMapping::getCertificateField).toList());
 
         assertTrue(service.enableProfile(created.getProfileId(), REGION).isEnabled());
         assertFalse(service.disableProfile(created.getProfileId(), REGION).isEnabled());
@@ -431,7 +439,7 @@ class RolesAnywhereServiceTest {
         rules.addObject().put("specifier", "URI");
         rules.addObject().put("specifier", "Name/*");
         Profile mapped = service.putAttributeMapping(profile.getProfileId(), validMapping, REGION);
-        assertEquals(3, mapped.getAttributeMappings().getFirst().getMappingRules().size());
+        assertEquals(3, mapped.getAttributeMappings().getLast().getMappingRules().size());
     }
 
     @Test
@@ -444,12 +452,12 @@ class RolesAnywhereServiceTest {
             ObjectNode mapping = MAPPER.createObjectNode().put("certificateField", "x509SAN");
             mapping.putArray("mappingRules").addObject().put("specifier", specifier);
             Profile mapped = service.putAttributeMapping(profile.getProfileId(), mapping, REGION);
-            assertEquals("Name/*", mapped.getAttributeMappings().getFirst().getMappingRules().getFirst()
-                    .getSpecifier(), specifier);
+            assertEquals("x509SAN [Name/*]", described(mapped.getAttributeMappings().getLast()), specifier);
         }
 
         Profile cleared = service.deleteAttributeMapping(profile.getProfileId(), "x509SAN", List.of("Name"), REGION);
-        assertTrue(cleared.getAttributeMappings().isEmpty());
+        assertEquals(List.of("x509Issuer", "x509Subject"), cleared.getAttributeMappings().stream()
+                .map(AttributeMapping::getCertificateField).toList());
     }
 
     @Test
@@ -609,11 +617,11 @@ class RolesAnywhereServiceTest {
                 fIssuer.get();
 
                 Profile afterMap = service.getProfile(profile.getProfileId(), REGION);
-                assertEquals(2, afterMap.getAttributeMappings().size());
+                assertEquals(3, afterMap.getAttributeMappings().size());
                 assertTrue(afterMap.getAttributeMappings().stream()
-                        .anyMatch(m -> "x509Subject".equals(m.getCertificateField())));
+                        .anyMatch(m -> "x509Subject [CN]".equals(described(m))));
                 assertTrue(afterMap.getAttributeMappings().stream()
-                        .anyMatch(m -> "x509Issuer".equals(m.getCertificateField())));
+                        .anyMatch(m -> "x509Issuer [OU]".equals(described(m))));
 
                 CountDownLatch updateStart = new CountDownLatch(1);
                 String renamed = "updated-profile-" + i;

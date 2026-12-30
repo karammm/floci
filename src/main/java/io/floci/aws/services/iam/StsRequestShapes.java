@@ -5,6 +5,7 @@ import io.floci.aws.core.common.JsonNodes;
 import io.floci.aws.core.common.QueryConstraintCheck;
 import io.floci.aws.core.common.SmithyValidationErrors;
 import io.floci.aws.core.common.VendoredResources;
+import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.MultivaluedMap;
 import tools.jackson.databind.JsonNode;
 
@@ -102,6 +103,24 @@ final class StsRequestShapes {
     /** Every constraint the model declares for {@code action}'s {@code member} that {@code value} breaks. */
     static List<String> valueViolations(String action, String member, String value) {
         return CHECK.valueViolations(action, member, value);
+    }
+
+    /**
+     * The largest session token, in bytes: the most the model lets a request ask of
+     * {@code MinimumSessionTokenSize}, which AWS documents as the limit of the token itself.
+     */
+    static int sessionTokenLimit() {
+        return CHECK.maximum("GetSessionToken", "MinimumSessionTokenSize").orElseThrow(
+                () -> new IllegalStateException(RESOURCE + " has no maximum for MinimumSessionTokenSize"));
+    }
+
+    /** Whether a session tag of {@code key} and {@code value} breaks none of the constraints of {@code action}'s tags. */
+    static boolean takesSessionTag(String action, String key, String value) {
+        MultivaluedMap<String, String> untagged = new MultivaluedHashMap<>();
+        MultivaluedMap<String, String> tagged = new MultivaluedHashMap<>();
+        tagged.add("Tags.member.1.Key", key);
+        tagged.add("Tags.member.1.Value", value);
+        return CHECK.violations(action, tagged).size() == CHECK.violations(action, untagged).size();
     }
 
     /** Every constraint the model declares for {@code action} that {@code params} breaks. */

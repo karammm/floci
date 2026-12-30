@@ -82,7 +82,7 @@ class RolesAnywhereTest {
                         .profileId(finalProfileId)
                         .certificateField(CertificateField.X509_SUBJECT)
                         .mappingRules(MappingRule.builder().specifier("CN").build()));
-                assertEquals(1, client.getProfile(r -> r.profileId(finalProfileId)).profile().attributeMappings().size());
+                assertEquals(3, client.getProfile(r -> r.profileId(finalProfileId)).profile().attributeMappings().size());
 
                 ImportCrlResponse createdCrl = client.importCrl(r -> r
                         .name("crl-" + suffix)

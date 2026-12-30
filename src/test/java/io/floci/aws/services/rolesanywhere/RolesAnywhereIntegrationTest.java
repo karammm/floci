@@ -121,13 +121,13 @@ class RolesAnywhereIntegrationTest {
                     .body("{\"certificateField\":\"x509Subject\",\"mappingRules\":[{\"specifier\":\"CN\"}]}")
                     .when().put("/profiles/" + profileId + "/mappings")
                     .then().statusCode(200)
-                    .body("profile.attributeMappings", hasSize(1));
+                    .body("profile.attributeMappings", hasSize(3));
 
             given().header("Authorization", auth(ACCOUNT, "rolesanywhere"))
                     .queryParam("certificateField", "x509Subject")
                     .when().delete("/profiles/" + profileId + "/mappings")
                     .then().statusCode(200)
-                    .body("profile.attributeMappings", hasSize(0));
+                    .body("profile.attributeMappings", hasSize(2));
 
             given().header("Authorization", auth(ACCOUNT, "rolesanywhere"))
                     .when().post("/profile/" + profileId + "/enable")
