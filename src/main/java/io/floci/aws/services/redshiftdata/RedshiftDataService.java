@@ -423,7 +423,7 @@ public class RedshiftDataService implements Resettable, StoredResourceArns {
                                               String principal) {
         String sql = requiredText(request, "Sql");
         rejectMultiStatement(sql);
-        Map<String, String> parameters = RedshiftDataSqlParameters.parseParameters(request, "Parameters");
+        Map<String, String> parameters = RedshiftDataSqlParameters.parseParameters(request, List.of(sql));
 
         ResolvedTarget resolved = resolveTarget(request, region, owner, principal);
         RedshiftDataResourceResolver.DatabaseTarget target = resolved.target();
@@ -992,7 +992,7 @@ public class RedshiftDataService implements Resettable, StoredResourceArns {
         for (JsonNode n : sqlsNode) {
             sqls.add(JsonNodes.asText(n));
         }
-        Map<String, String> parameters = RedshiftDataSqlParameters.parseBatchParameters(request, sqls);
+        Map<String, String> parameters = RedshiftDataSqlParameters.parseParameters(request, sqls);
 
         ResolvedTarget resolved = resolveTarget(request, region, owner, principal);
         RedshiftDataResourceResolver.DatabaseTarget target = resolved.target();
