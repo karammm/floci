@@ -205,7 +205,7 @@ emulator restart. Query retained samples through the [Performance Insights API](
 | `CreateDBClusterSnapshot` | Take a manual snapshot of an available cluster, with its data and `Tags` |
 | `DeleteDBClusterSnapshot` | Delete an available cluster snapshot and its data; the response carries `Status` `deleted` |
 | `CopyDBClusterSnapshot` | Copy an available cluster snapshot (by identifier or same-region ARN) to a new manual one with its data; `CopyTags` and `Tags`; the copy reports `SourceDBClusterSnapshotArn` |
-| `RestoreDBClusterFromSnapshot` | Create a cluster from a cluster snapshot's settings and data; `Engine` must match the snapshot's |
+| `RestoreDBClusterFromSnapshot` | Create a cluster from a cluster snapshot's settings and data, or from a DB snapshot named by its ARN; `Engine` must be of the snapshot's database product |
 | `RestoreDBClusterToPointInTime` | Create a cluster from a source cluster at a time in its restorable window; see [Point in time restore](#point-in-time-restore) |
 | `DescribeDBClusterAutomatedBackups` | List the Region's retained cluster automated backups; see [Automated backups](#automated-backups) |
 | `DeleteDBClusterAutomatedBackup` | Delete a retained cluster automated backup by `DbClusterResourceId` |
@@ -369,6 +369,15 @@ Two differences from AWS remain. Floci models three zones per region, so the zon
 topping a list up are not the ones AWS would pick. AWS lists the zones in no stable order, while
 Floci lists the named zones first and then the added ones; Terraform compares them as a set, so
 this does not change a plan.
+
+`RestoreDBClusterFromSnapshot` also takes a DB snapshot, named by its ARN alone (the API reference: "you can
+use only the ARN to specify a DB snapshot"); a DB snapshot's name is read as a cluster snapshot's. The cluster runs
+an engine of the snapshot's database product, `postgres` or `aurora-postgresql` for a PostgreSQL snapshot and
+`mysql` or `aurora-mysql` for a MySQL one, and another engine is refused with `InvalidParameterCombination`. A
+cluster of the snapshot's own engine keeps its version, and one of the other engine runs that engine's default
+version where the request names none ("the default version for the database engine in the Amazon Web Services Region
+is used"). It takes the snapshot's credentials, database, port, encryption, storage and Provisioned IOPS, not the
+class or storage type of the one instance it was taken of, and Floci loads the snapshot's data into it.
 
 ## Cluster parameter groups
 
