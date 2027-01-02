@@ -1181,6 +1181,11 @@ public class GlueJsonHandler {
     }
 
     private Response handleGetSchemaVersion(JsonNode request, String region) throws Exception {
+        return Response.ok(readSchemaVersion(request, region)).build();
+    }
+
+    /** The version a request names: by SchemaVersionId, or by SchemaId and SchemaVersionNumber. */
+    private SchemaVersion readSchemaVersion(JsonNode request, String region) throws Exception {
         String schemaVersionId = JsonNodes.asText(request.path("SchemaVersionId"), null);
         SchemaId schemaId = readSchemaId(request);
         Long versionNumber = null;
@@ -1196,9 +1201,14 @@ public class GlueJsonHandler {
                 latestVersion = JsonNodes.asBoolean(lv, false);
             }
         }
-        SchemaVersion version = schemaRegistryService.getSchemaVersion(
+        return schemaRegistryService.getSchemaVersion(
                 schemaId, schemaVersionId, versionNumber, latestVersion, region);
-        return Response.ok(version).build();
+    }
+
+    /** The id of {@link #readSchemaVersion}'s version; one the request gives is returned as it is, unchecked. */
+    private String readSchemaVersionId(JsonNode request, String region) throws Exception {
+        String schemaVersionId = JsonNodes.asText(request.path("SchemaVersionId"), null);
+        return schemaVersionId != null ? schemaVersionId : readSchemaVersion(request, region).getSchemaVersionId();
     }
 
     private Response handleGetSchema(JsonNode request, String region) throws Exception {
@@ -1423,8 +1433,8 @@ public class GlueJsonHandler {
         return instant != null ? instant.toString() : null;
     }
 
-    private Response handlePutSchemaVersionMetadata(JsonNode request, String region) {
-        String svId = JsonNodes.asText(request.path("SchemaVersionId"), null);
+    private Response handlePutSchemaVersionMetadata(JsonNode request, String region) throws Exception {
+        String svId = readSchemaVersionId(request, region);
         JsonNode kv = request.get("MetadataKeyValue");
         String key = kv != null ? JsonNodes.asText(kv.path("MetadataKey"), null) : null;
         String value = kv != null ? JsonNodes.asText(kv.path("MetadataValue"), null) : null;
@@ -1432,8 +1442,8 @@ public class GlueJsonHandler {
         return Response.ok(buildMetadataPutResponse(result)).build();
     }
 
-    private Response handleRemoveSchemaVersionMetadata(JsonNode request, String region) {
-        String svId = JsonNodes.asText(request.path("SchemaVersionId"), null);
+    private Response handleRemoveSchemaVersionMetadata(JsonNode request, String region) throws Exception {
+        String svId = readSchemaVersionId(request, region);
         JsonNode kv = request.get("MetadataKeyValue");
         String key = kv != null ? JsonNodes.asText(kv.path("MetadataKey"), null) : null;
         String value = kv != null ? JsonNodes.asText(kv.path("MetadataValue"), null) : null;
@@ -1441,8 +1451,8 @@ public class GlueJsonHandler {
         return Response.ok(buildMetadataPutResponse(result)).build();
     }
 
-    private Response handleQuerySchemaVersionMetadata(JsonNode request, String region) {
-        String svId = JsonNodes.asText(request.path("SchemaVersionId"), null);
+    private Response handleQuerySchemaVersionMetadata(JsonNode request, String region) throws Exception {
+        String svId = readSchemaVersionId(request, region);
         List<GlueSchemaRegistryService.MetadataKeyValueFilter> filters = new ArrayList<>();
         JsonNode list = request.get("MetadataList");
         if (list != null && list.isArray()) {

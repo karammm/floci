@@ -310,4 +310,55 @@ class GlueSchemaRegistryMetadataAndTagsIntegrationTest {
             .statusCode(400)
             .body("__type", equalTo("InvalidInputException"));
     }
+
+    @Test
+    @Order(20)
+    void metadataCallsTakeTheSchemaAndVersionNumberInPlaceOfTheVersionId() {
+        String schema = " \"SchemaId\": { \"RegistryName\": \"" + REGISTRY + "\", \"SchemaName\": \"by-number\" }";
+        String pair = ", \"MetadataKeyValue\": { \"MetadataKey\": \"team\", \"MetadataValue\": \"billing\" }";
+        String first = metadataCall("CreateSchema", "{ \"RegistryId\": { \"RegistryName\": \"" + REGISTRY + "\" },"
+                + " \"SchemaName\": \"by-number\", \"DataFormat\": \"AVRO\", \"Compatibility\": \"NONE\","
+                + " \"SchemaDefinition\": \"" + AVRO_V1 + "\" }", 200).path("SchemaVersionId");
+        String second = metadataCall("RegisterSchemaVersion", "{" + schema
+                + ", \"SchemaDefinition\": \"" + AVRO_V1.replace("User", "Account") + "\" }", 200).path("SchemaVersionId");
+        String numberOne = "{" + schema + ", \"SchemaVersionNumber\": { \"VersionNumber\": 1 }";
+        String latest = "{" + schema + ", \"SchemaVersionNumber\": { \"LatestVersion\": true }";
+
+        ExtractableResponse<Response> put = metadataCall("PutSchemaVersionMetadata", numberOne + pair + " }", 200);
+        assertEquals(first, put.path("SchemaVersionId"));
+        assertEquals(1, put.<Integer>path("VersionNumber"));
+
+        ExtractableResponse<Response> query = metadataCall("QuerySchemaVersionMetadata", numberOne + " }", 200);
+        assertEquals(first, query.path("SchemaVersionId"));
+        assertEquals("billing", query.path("MetadataInfoMap.team.MetadataValue"));
+        ExtractableResponse<Response> queryLatest = metadataCall("QuerySchemaVersionMetadata", latest + " }", 200);
+        assertEquals(second, queryLatest.path("SchemaVersionId"));
+        assertEquals(Map.of(), queryLatest.path("MetadataInfoMap"));
+
+        ExtractableResponse<Response> removed =
+                metadataCall("RemoveSchemaVersionMetadata", numberOne + pair + " }", 200);
+        assertEquals(first, removed.path("SchemaVersionId"));
+        assertEquals(Map.of(), metadataCall("QuerySchemaVersionMetadata", numberOne + " }", 200)
+                .path("MetadataInfoMap"));
+    }
+
+    @Test
+    @Order(21)
+    void metadataCallsNamingNoVersionAreClientErrors() {
+        String schema = "{ \"SchemaId\": { \"RegistryName\": \"" + REGISTRY + "\", \"SchemaName\": \"" + SCHEMA + "\" }";
+        String pair = ", \"MetadataKeyValue\": { \"MetadataKey\": \"team\", \"MetadataValue\": \"billing\" } }";
+        for (String operation : List.of("PutSchemaVersionMetadata", "QuerySchemaVersionMetadata",
+                "RemoveSchemaVersionMetadata")) {
+            assertEquals("InvalidInputException", metadataCall(operation, schema + pair, 400).path("__type"));
+            assertEquals("EntityNotFoundException", metadataCall(operation,
+                    schema + ", \"SchemaVersionNumber\": { \"VersionNumber\": 99 }" + pair, 400).path("__type"));
+        }
+    }
+
+    private static ExtractableResponse<Response> metadataCall(String operation, String body, int status) {
+        return given().contentType(CONTENT_TYPE)
+            .header("X-Amz-Target", "AWSGlue." + operation)
+            .body(body)
+        .when().post("/").then().statusCode(status).extract();
+    }
 }
