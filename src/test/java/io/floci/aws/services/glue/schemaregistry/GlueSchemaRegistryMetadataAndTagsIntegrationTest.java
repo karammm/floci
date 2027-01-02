@@ -1,5 +1,6 @@
 package io.floci.aws.services.glue.schemaregistry;
 
+import io.floci.aws.testing.GlueRequests;
 import io.floci.aws.testing.RestAssuredJsonUtils;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.response.ExtractableResponse;
@@ -28,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GlueSchemaRegistryMetadataAndTagsIntegrationTest {
 
     private static final String CONTENT_TYPE = "application/x-amz-json-1.1";
+    private static final String ACCOUNT = "000000000000";
+    private static final String REGION = "us-east-1";
     private static final String REGISTRY = "tags-it-registry";
     private static final String SCHEMA = "tags-schema";
     private static final String AVRO_V1 =
@@ -316,30 +319,40 @@ class GlueSchemaRegistryMetadataAndTagsIntegrationTest {
     void metadataCallsTakeTheSchemaAndVersionNumberInPlaceOfTheVersionId() {
         String schema = " \"SchemaId\": { \"RegistryName\": \"" + REGISTRY + "\", \"SchemaName\": \"by-number\" }";
         String pair = ", \"MetadataKeyValue\": { \"MetadataKey\": \"team\", \"MetadataValue\": \"billing\" }";
-        String first = metadataCall("CreateSchema", "{ \"RegistryId\": { \"RegistryName\": \"" + REGISTRY + "\" },"
+        String first = GlueRequests.call("CreateSchema", ACCOUNT, REGION,
+                "{ \"RegistryId\": { \"RegistryName\": \"" + REGISTRY + "\" },"
                 + " \"SchemaName\": \"by-number\", \"DataFormat\": \"AVRO\", \"Compatibility\": \"NONE\","
-                + " \"SchemaDefinition\": \"" + AVRO_V1 + "\" }", 200).path("SchemaVersionId");
-        String second = metadataCall("RegisterSchemaVersion", "{" + schema
-                + ", \"SchemaDefinition\": \"" + AVRO_V1.replace("User", "Account") + "\" }", 200).path("SchemaVersionId");
+                + " \"SchemaDefinition\": \"" + AVRO_V1 + "\" }")
+                .statusCode(200).extract().path("SchemaVersionId");
+        String second = GlueRequests.call("RegisterSchemaVersion", ACCOUNT, REGION, "{" + schema
+                + ", \"SchemaDefinition\": \"" + AVRO_V1.replace("User", "Account") + "\" }")
+                .statusCode(200).extract().path("SchemaVersionId");
         String numberOne = "{" + schema + ", \"SchemaVersionNumber\": { \"VersionNumber\": 1 }";
         String latest = "{" + schema + ", \"SchemaVersionNumber\": { \"LatestVersion\": true }";
 
-        ExtractableResponse<Response> put = metadataCall("PutSchemaVersionMetadata", numberOne + pair + " }", 200);
+        ExtractableResponse<Response> put =
+                GlueRequests.call("PutSchemaVersionMetadata", ACCOUNT, REGION, numberOne + pair + " }")
+                        .statusCode(200).extract();
         assertEquals(first, put.path("SchemaVersionId"));
         assertEquals(1, put.<Integer>path("VersionNumber"));
 
-        ExtractableResponse<Response> query = metadataCall("QuerySchemaVersionMetadata", numberOne + " }", 200);
+        ExtractableResponse<Response> query =
+                GlueRequests.call("QuerySchemaVersionMetadata", ACCOUNT, REGION, numberOne + " }")
+                        .statusCode(200).extract();
         assertEquals(first, query.path("SchemaVersionId"));
         assertEquals("billing", query.path("MetadataInfoMap.team.MetadataValue"));
-        ExtractableResponse<Response> queryLatest = metadataCall("QuerySchemaVersionMetadata", latest + " }", 200);
+        ExtractableResponse<Response> queryLatest =
+                GlueRequests.call("QuerySchemaVersionMetadata", ACCOUNT, REGION, latest + " }")
+                        .statusCode(200).extract();
         assertEquals(second, queryLatest.path("SchemaVersionId"));
         assertEquals(Map.of(), queryLatest.path("MetadataInfoMap"));
 
         ExtractableResponse<Response> removed =
-                metadataCall("RemoveSchemaVersionMetadata", numberOne + pair + " }", 200);
+                GlueRequests.call("RemoveSchemaVersionMetadata", ACCOUNT, REGION, numberOne + pair + " }")
+                        .statusCode(200).extract();
         assertEquals(first, removed.path("SchemaVersionId"));
-        assertEquals(Map.of(), metadataCall("QuerySchemaVersionMetadata", numberOne + " }", 200)
-                .path("MetadataInfoMap"));
+        assertEquals(Map.of(), GlueRequests.call("QuerySchemaVersionMetadata", ACCOUNT, REGION, numberOne + " }")
+                .statusCode(200).extract().path("MetadataInfoMap"));
     }
 
     @Test
@@ -349,16 +362,11 @@ class GlueSchemaRegistryMetadataAndTagsIntegrationTest {
         String pair = ", \"MetadataKeyValue\": { \"MetadataKey\": \"team\", \"MetadataValue\": \"billing\" } }";
         for (String operation : List.of("PutSchemaVersionMetadata", "QuerySchemaVersionMetadata",
                 "RemoveSchemaVersionMetadata")) {
-            assertEquals("InvalidInputException", metadataCall(operation, schema + pair, 400).path("__type"));
-            assertEquals("EntityNotFoundException", metadataCall(operation,
-                    schema + ", \"SchemaVersionNumber\": { \"VersionNumber\": 99 }" + pair, 400).path("__type"));
+            assertEquals("InvalidInputException", GlueRequests.call(operation, ACCOUNT, REGION, schema + pair)
+                    .statusCode(400).extract().path("__type"));
+            assertEquals("EntityNotFoundException", GlueRequests.call(operation, ACCOUNT, REGION,
+                    schema + ", \"SchemaVersionNumber\": { \"VersionNumber\": 99 }" + pair)
+                    .statusCode(400).extract().path("__type"));
         }
-    }
-
-    private static ExtractableResponse<Response> metadataCall(String operation, String body, int status) {
-        return given().contentType(CONTENT_TYPE)
-            .header("X-Amz-Target", "AWSGlue." + operation)
-            .body(body)
-        .when().post("/").then().statusCode(status).extract();
     }
 }
